@@ -8,7 +8,7 @@
 | 앱 이름 | 까비 밈짤 |
 | minSdk / targetSdk | 26 / 35 |
 | 빌드 | Gradle 8.9 + AGP 8.7.3 + Kotlin 2.0.21 + Compose |
-| CI | `.github/workflows/build-apk.yml` (`Build APK`) — 테스트 → APK 빌드 → 서명 지문 확인 → 아티팩트 `k-meme-debug-apk` |
+| CI | `.github/workflows/build-apk.yml` (`Build APK`) → `ci/ci.sh` — 테스트 → APK 빌드 → 서명 지문 확인 → 아티팩트 `k-meme-debug-apk` |
 
 ## 구조
 
@@ -28,9 +28,15 @@ app/src/test/java/com/kkabi/kmeme/core/MemeCatalogTest.kt   단위 테스트
 ```bash
 gradle testDebugUnitTest      # 단위 테스트
 gradle assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+
+bash ci/ci.sh test            # CI와 같은 명령
+export EXPECTED_SIGNING_SHA256=d33347454075a4c3dbd381108eb925a6dad9a887bd382d64cbdd00554e081c9d
+bash ci/ci.sh verify ''       # APK 서명 지문 확인
 ```
 
 CI는 main 푸시·PR·수동 실행마다 돈다. PR을 올리면 `Build APK` 결과를 보고 병합한다.
+실제 빌드 절차는 `ci/ci.sh`에 모아 두었다(워크플로우 파일은 저장소 설정 권한이 있는 사람만 고칠 수 있어,
+절차 수정은 `ci/ci.sh`에서 한 번에 한다).
 
 ## 서명 (고정 키)
 
