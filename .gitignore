@@ -1,0 +1,32 @@
+# Gradle
+.gradle/
+build/
+.kotlin/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android
+local.properties
+*.apk
+*.aab
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 서명 키는 절대 커밋하지 않는다 (CI 시크릿 ANDROID_SIGNING_BUNDLE_BASE64 로만 전달)
+*.jks
+*.keystore
+signing.properties
+*.tgz
+*.b64
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# OS
+Thumbs.db
+
+# JVM crash logs
+hs_err_pid*.log
+replay_pid*.log

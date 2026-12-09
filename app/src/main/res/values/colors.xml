@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 앱 아이콘·창 배경에 쓰는 색. -->
+    <color name="meme_50">#FFFFF8E7</color>
+    <color name="ic_launcher_background">#FFFFD166</color>
+</resources>
