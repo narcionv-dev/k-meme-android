@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.LruCache
 import com.kkabi.kmeme.core.Meme
+import com.kkabi.kmeme.core.MemeCountry
 import com.kkabi.kmeme.core.MemeFace
 import java.io.File
 import java.io.FileOutputStream
@@ -25,7 +26,11 @@ private const val FACE_COLOR = 0xFFFFF6E0.toInt()
  *
  * 인터넷이나 미리 넣은 그림 파일 없이, 짤마다 정해 둔 표정([MemeFace])·배경 팔레트·자막([Meme.caption])으로
  * 고해상도 PNG(기본 512×512)를 만든다. 만든 이미지는 메모리와 `cacheDir/memes` 에 캐시해서
- * 클립보드 복사·공유에 바로 쓸 수 있다.
+ * 클립보드 복사·공유·갤러리 저장에 바로 쓸 수 있다.
+ *
+ * 한국 밈과 해외 밈은 그림 결이 다르다(한눈에 구분되게).
+ * - 한국: 부드러운 그라데이션 + 둥근 자막 띠 + 상황 칩
+ * - 해외: 방사형 줄무늬 + 위·아래 검은 띠에 흰 글씨(클래식 밈 자막)
  */
 object MemeImageRenderer {
 
@@ -36,7 +41,7 @@ object MemeImageRenderer {
     const val MAX_SIZE = 1024
 
     /** 그림 규칙을 바꾸면 올린다. 캐시 파일 이름에 붙어 예전 그림을 다시 쓰지 않는다. */
-    private const val ART_VERSION = 1
+    private const val ART_VERSION = 2
 
     private const val CACHE_DIR = "memes"
 
@@ -72,41 +77,78 @@ object MemeImageRenderer {
         File(context.cacheDir, CACHE_DIR).listFiles()?.forEach { runCatching { it.delete() } }
     }
 
+    /** 메모리만 비운다(파일 캐시는 그대로 둔다). 화면을 떠날 때 메모리를 돌려준다. */
+    fun trimMemory() {
+        memoryCache.evictAll()
+    }
+
     // ──────────────────────────────────────────────────────────────── 그리기
 
     private fun draw(meme: Meme, size: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val s = size.toFloat()
-        val palette = meme.palette
-        val ink = palette.ink
+        val ink = meme.palette.ink
 
-        drawBackground(canvas, s, meme, palette.top, palette.bottom, ink)
+        drawBackground(canvas, s, meme)
         drawFace(canvas, s, meme, ink)
-        drawSituationBadge(canvas, s, meme.situation, ink)
-        drawCaption(canvas, s, meme.caption, ink)
+        if (meme.country == MemeCountry.GLOBAL) {
+            drawImpactBand(canvas, s, top = true, text = meme.title, ink = 0xFF101010.toInt())
+            drawImpactBand(canvas, s, top = false, text = meme.caption, ink = 0xFF101010.toInt())
+        } else {
+            drawSituationBadge(canvas, s, meme.situation, ink)
+            drawCaption(canvas, s, meme.caption, ink)
+        }
+        drawCountryBadge(canvas, s, meme.country)
+        drawEmoji(canvas, s, meme)
         return bitmap
     }
 
-    private fun drawBackground(canvas: Canvas, s: Float, meme: Meme, top: Int, bottom: Int, ink: Int) {
+    private fun drawBackground(canvas: Canvas, s: Float, meme: Meme) {
+        val palette = meme.palette
+        val ink = palette.ink
         val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 0f, s * 0.45f, s, top, bottom, Shader.TileMode.CLAMP)
+            shader = LinearGradient(0f, 0f, s * 0.45f, s, palette.top, palette.bottom, Shader.TileMode.CLAMP)
         }
         canvas.drawRect(0f, 0f, s, s, background)
 
-        // 짤마다 다른 위치에 찍히는 옅은 점 무늬(같은 id 면 늘 같은 그림).
-        val random = Random(meme.id.hashCode().toLong())
-        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(ink, 30)
-            style = Paint.Style.FILL
+        if (meme.country == MemeCountry.GLOBAL) {
+            drawBurst(canvas, s, ink)
+        } else {
+            // 짤마다 다른 위치에 찍히는 옅은 점 무늬(같은 id 면 늘 같은 그림).
+            val random = Random(meme.id.hashCode().toLong())
+            val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = withAlpha(ink, 30)
+                style = Paint.Style.FILL
+            }
+            repeat(16) {
+                canvas.drawCircle(
+                    random.nextFloat() * s,
+                    random.nextFloat() * s,
+                    s * (0.008f + random.nextFloat() * 0.022f),
+                    dot,
+                )
+            }
         }
-        repeat(16) {
-            canvas.drawCircle(
-                random.nextFloat() * s,
-                random.nextFloat() * s,
-                s * (0.008f + random.nextFloat() * 0.022f),
-                dot,
-            )
+    }
+
+    /** 해외 스타일: 가운데에서 퍼지는 방사형 줄무늬. */
+    private fun drawBurst(canvas: Canvas, s: Float, ink: Int) {
+        val centerX = s / 2f
+        val centerY = s * 0.40f
+        val radius = s * 1.15f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(ink, 26) }
+        var angle = 0f
+        while (angle < 360f) {
+            val start = Math.toRadians(angle.toDouble()).toFloat()
+            val end = Math.toRadians((angle + 14f).toDouble()).toFloat()
+            val path = Path()
+            path.moveTo(centerX, centerY)
+            path.lineTo(centerX + radius * kotlin.math.cos(start), centerY + radius * kotlin.math.sin(start))
+            path.lineTo(centerX + radius * kotlin.math.cos(end), centerY + radius * kotlin.math.sin(end))
+            path.close()
+            canvas.drawPath(path, paint)
+            angle += 28f
         }
     }
 
@@ -183,6 +225,62 @@ object MemeImageRenderer {
             canvas.drawText(line, area.centerX(), baseline, text)
             baseline += lineHeight
         }
+    }
+
+    /** 해외 스타일: 위·아래 검은 띠에 흰 글씨(테두리 있는 클래식 밈 자막). */
+    private fun drawImpactBand(canvas: Canvas, s: Float, top: Boolean, text: String, ink: Int) {
+        val bandHeight = s * 0.155f
+        val bandTop = if (top) 0f else s - bandHeight
+        canvas.drawRect(
+            0f,
+            bandTop,
+            s,
+            bandTop + bandHeight,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(ink, 205) },
+        )
+
+        val area = RectF(s * 0.05f, bandTop + s * 0.02f, s * 0.95f, bandTop + bandHeight - s * 0.02f)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(FONT_FAMILY, Typeface.BOLD)
+        }
+        val stroke = Paint(fill).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = s * 0.011f
+            color = Color.BLACK
+        }
+        val lines = fitLines(text.trim(), fill, area.width(), maxLines = 2, maxTextSize = s * 0.10f)
+        if (lines.isEmpty()) return
+        val lineHeight = fill.textSize * 1.08f
+        var baseline = area.centerY() - (lineHeight * lines.size) / 2f + fill.textSize * 0.84f
+        for (line in lines) {
+            canvas.drawText(line, area.centerX(), baseline, stroke)
+            canvas.drawText(line, area.centerX(), baseline, fill)
+            baseline += lineHeight
+        }
+    }
+
+    /** 오른쪽 위 한국/해외 표시(🇰🇷 / 🌎). */
+    private fun drawCountryBadge(canvas: Canvas, s: Float, country: MemeCountry) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = s * 0.075f
+            textAlign = Paint.Align.RIGHT
+        }
+        canvas.drawText(country.flag, s * 0.96f, s * 0.12f, paint)
+    }
+
+    /** 짤마다 정한 이모지를 얼굴 옆에 크게 그린다. */
+    private fun drawEmoji(canvas: Canvas, s: Float, meme: Meme) {
+        if (meme.emoji.isBlank()) return
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = s * 0.19f
+            textAlign = Paint.Align.CENTER
+            alpha = 230
+        }
+        val x = s * 0.82f
+        val y = s * 0.32f
+        canvas.drawText(meme.emoji, x, y, paint)
     }
 
     /**

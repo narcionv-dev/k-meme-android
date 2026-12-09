@@ -6,6 +6,10 @@
 
     <!-- 다른 앱 위에 추천 띠를 띄우기 위한 권한. 사용자가 설정에서 직접 허용한다. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Android 9 이하에서 갤러리(Pictures)에 짤 PNG를 저장할 때만 필요하다. 10부터는 MediaStore 로 권한 없이 저장한다. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
     <!-- 띠를 오래 유지하려고 포그라운드 서비스로 띄운다(알림은 조용한 최소 중요도). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

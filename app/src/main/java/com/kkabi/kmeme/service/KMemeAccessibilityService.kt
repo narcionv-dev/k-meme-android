@@ -58,6 +58,12 @@ class KMemeAccessibilityService : AccessibilityService() {
         if (hash == lastQueryHash) return
         lastQueryHash = hash
 
+        // 설정에서 "추천 밈 자동 표시"를 끄면 입력을 읽어도 띠를 띄우지 않는다.
+        if (!prefs.autoSuggest) {
+            MemeSuggestionBus.clear()
+            return
+        }
+
         if (text.count { it.isLetterOrDigit() } < MemeMatcher.MIN_INPUT_LENGTH) {
             MemeSuggestionBus.clear()
             return
