@@ -14,14 +14,36 @@
 
 ```
 app/src/main/java/com/kkabi/kmeme/
-  MainActivity.kt          앱 진입점 (Compose)
-  core/Meme.kt             짤 데이터 모델
-  core/MemeCatalog.kt      카탈로그·상황별 추천·검색·오늘의 짤 (순수 Kotlin)
-  ui/KMemeApp.kt           최소 화면 골격 — 까바가 여기 위에 실제 UI를 붙인다
-app/src/test/java/com/kkabi/kmeme/core/MemeCatalogTest.kt   단위 테스트
+  MainActivity.kt              앱 진입점 (Compose)
+  core/Meme.kt                 짤 데이터 모델 (표정·팔레트 포함)
+  core/MemeCatalog.kt          카탈로그·상황별 추천·검색·오늘의 짤 (순수 Kotlin, 70종)
+  core/MemeMatcher.kt          입력 문장 → 짤 추천 점수 엔진 (끝 낱말 가중치·조사·초성)
+  core/MemeSource.kt           짤 목록 소스 인터페이스 + 보관소(나중에 온라인 소스)
+  data/MemePrefs.kt            즐겨찾기·최근 사용·오버레이 위치 저장
+  image/MemeImageRenderer.kt   짤 PNG 를 Canvas 로 직접 그리기 (512×512, 캐시)
+  image/MemeShare.kt           클립보드(content:// PNG) 복사·공유 시트
+  service/KMemeAccessibilityService.kt  다른 앱 입력창 감시 → 추천
+  service/MemeOverlayService.kt         화면 위 추천 띠 (포그라운드 서비스)
+  service/MemeSuggestionBus.kt          입력 감시 ↔ 오버레이 메모리 통로
+  ui/KMemeApp.kt               화면 (짤 찾기·보관함·오버레이 설정)
+  ui/AppPermissions.kt         오버레이·접근성 권한 상태 확인과 설정 이동
+app/src/test/java/com/kkabi/kmeme/core/   단위 테스트 (카탈로그·매칭·소스)
+app/src/main/res/xml/          접근성 서비스 설정·FileProvider 경로
 ```
 
 코어는 안드로이드에 기대지 않는 순수 Kotlin이라 단위 테스트로 바로 돌아간다. UI를 고칠 때는 `ui/` 안에서만 고치면 된다.
+
+### 동작 방식
+
+1. 다른 앱(카카오톡 등) 입력창에 2글자부터 입력하면 `KMemeAccessibilityService`가 그 문장을 읽어 `MemeMatcher`로 매칭한다.
+2. 추천이 있으면 `MemeOverlayService`가 화면 위에 가로 추천 띠를 띄운다. 짤을 **한 번 탭하면 클립보드에 PNG 복사**, 길게 누르면 공유 시트가 열린다.
+3. 짤 이미지는 미리 넣은 파일 없이 `MemeImageRenderer`가 표정·팔레트·자막으로 그린다(인터넷 불필요).
+
+### 권한
+
+- **다른 앱 위에 표시**(`SYSTEM_ALERT_WINDOW`): 추천 띠를 띄우는 데 필요. 앱의 [오버레이] 탭에서 바로 설정 화면으로 간다.
+- **접근성 서비스**: 입력창 문장을 읽는 데 필요. 비밀번호 입력창(`isPassword`)은 읽지 않고, 읽은 문장은 매칭에만 쓰고 버린다(저장·전송 없음).
+- 짤 PNG 는 `cacheDir/memes` 에만 만들고 `FileProvider`(`content://`)로 넘긴다.
 
 ## 빌드
 
