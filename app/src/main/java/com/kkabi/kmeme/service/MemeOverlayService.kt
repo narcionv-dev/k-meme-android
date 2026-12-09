@@ -521,8 +521,23 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
             handler.removeCallbacks(autoHide)
             boardLimit = BOARD_PAGE
             rebuildBoard()
+            keepOnScreen()
         } else {
             scheduleAutoHide()
+        }
+    }
+
+    /** 패널을 펴면 화면 아래로 넘치지 않게 위치를 살짝 위로 올린다. */
+    private fun keepOnScreen() {
+        val container = root ?: return
+        val lp = params ?: return
+        val screenHeight = resources.displayMetrics.heightPixels
+        val estimated = dp(430)
+        val limit = (screenHeight - estimated).coerceAtLeast(0)
+        if (lp.y > limit) {
+            lp.y = limit
+            runCatching { windowManager.updateViewLayout(container, lp) }
+            prefs.overlayY = lp.y
         }
     }
 
