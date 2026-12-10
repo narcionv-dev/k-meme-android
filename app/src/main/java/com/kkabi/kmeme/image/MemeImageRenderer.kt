@@ -53,6 +53,10 @@ object MemeImageRenderer {
     @Synchronized
     fun bitmap(meme: Meme, size: Int = DEFAULT_SIZE): Bitmap {
         val px = size.coerceIn(MIN_SIZE, MAX_SIZE)
+        // 인터넷 짤은 이미 받아 둔 그림이 있으면 그것을 쓴다(없으면 아래에서 그리는 대체 그림).
+        if (meme.isOnline) {
+            RemoteMemeImageLoader.peek(meme, px)?.let { return it }
+        }
         val key = "${meme.id}@$px"
         memoryCache.get(key)?.let { return it }
         val drawn = draw(meme, px)
@@ -60,9 +64,23 @@ object MemeImageRenderer {
         return drawn
     }
 
+    /** 이미 있는 그림([bitmap])을 PNG 파일로 만들어 준다. 인터넷 짤의 캐시 파일 이름이 섞이지 않게 따로 센다. */
+    fun pngFileOf(context: Context, meme: Meme, bitmap: Bitmap, size: Int = DEFAULT_SIZE, remote: Boolean = false): File {
+        val px = size.coerceIn(MIN_SIZE, MAX_SIZE)
+        val dir = File(context.cacheDir, CACHE_DIR).apply { mkdirs() }
+        val tag = if (remote) "remote" else "art"
+        val file = File(dir, "${meme.id}_${tag}_v${ART_VERSION}_$px.png")
+        if (file.exists() && file.length() > 0L) return file
+        FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        return file
+    }
+
     /** 캐시 폴더에 PNG 로 저장하고 그 파일을 준다(없으면 새로 그린다). */
     fun pngFile(context: Context, meme: Meme, size: Int = DEFAULT_SIZE): File {
         val px = size.coerceIn(MIN_SIZE, MAX_SIZE)
+        if (meme.isOnline) {
+            RemoteMemeImageLoader.peek(meme, px)?.let { return pngFileOf(context, meme, it, px, remote = true) }
+        }
         val dir = File(context.cacheDir, CACHE_DIR).apply { mkdirs() }
         val file = File(dir, "${meme.id}_v${ART_VERSION}_$px.png")
         if (file.exists() && file.length() > 0L) return file

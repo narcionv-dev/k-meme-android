@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kkabi.kmeme.core.Meme
@@ -98,7 +99,8 @@ fun DetailScreen(
                 MemeThumb(
                     meme = meme,
                     px = MemeImageRenderer.DEFAULT_SIZE,
-                    autoLoad = state.imageAutoLoad,
+                    autoLoad = state.shouldAutoLoadImage(meme),
+                    allowNetwork = state.shouldAutoLoadImage(meme),
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
@@ -129,9 +131,14 @@ fun DetailScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         TagPill(meme.categoryLabel, emphasized = true)
-                        TagPill(meme.countryLabel)
+                        TagPill(if (meme.isOnline) "🌐 인터넷" else meme.countryLabel)
                         meme.tags.forEach { tag -> TagPill("#$tag") }
                         meme.emoji.takeIf { it.isNotBlank() }?.let { TagPill(it) }
+                    }
+
+                    if (meme.isOnline) {
+                        Spacer(Modifier.height(10.dp))
+                        OnlineSourceCard(meme = meme)
                     }
 
                     Spacer(Modifier.height(12.dp))
@@ -187,8 +194,13 @@ fun DetailScreen(
         Box(modifier = Modifier.padding(horizontal = 14.dp)) {
             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Text(
-                    text = "이 짤은 저작권 걱정 없는 샘플입니다. 앱이 직접 그려서 만들었어요. " +
-                        "이미지 위를 누르면 클립보드에 복사됩니다.",
+                    text = if (meme.isOnline) {
+                        "인터넷에서 찾은 짤입니다. 출처와 라이선스를 확인하고 사용해 주세요. " +
+                            "이미지 위를 누르면 클립보드에 복사됩니다."
+                    } else {
+                        "이 짤은 저작권 걱정 없는 샘플입니다. 앱이 직접 그려서 만들었어요. " +
+                            "이미지 위를 누르면 클립보드에 복사됩니다."
+                    },
                     modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -196,5 +208,49 @@ fun DetailScreen(
             }
         }
         Spacer(Modifier.height(28.dp))
+    }
+}
+
+/**
+ * 인터넷 짤의 출처·라이선스·작가 표시.
+ *
+ * 공개 소스(Imgflip·memegen.link·Openverse)에서 온 그림은 출처를 밝혀야 하고,
+ * 사용자가 원본 페이지에서 조건을 직접 확인할 수 있어야 한다.
+ */
+@Composable
+private fun OnlineSourceCard(meme: Meme) {
+    val uriHandler = LocalUriHandler.current
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "🌐 출처: ${meme.sourceLabel}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            if (meme.credit.isNotBlank()) {
+                Text(
+                    text = "작가·제공: ${meme.credit}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (meme.license.isNotBlank()) {
+                Text(
+                    text = "라이선스: ${meme.license}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (meme.sourceUrl.isNotBlank()) {
+                TextButton(
+                    onClick = { runCatching { uriHandler.openUri(meme.sourceUrl) } },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                ) { Text("원본 페이지 열기", style = MaterialTheme.typography.labelSmall) }
+            }
+        }
     }
 }

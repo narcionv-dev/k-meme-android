@@ -5,30 +5,18 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.text.TextUtils
-import com.kkabi.kmeme.service.KMemeAccessibilityService
+import android.view.inputmethod.InputMethodInfo
+import android.view.inputmethod.InputMethodManager
+import com.kkabi.kmeme.service.KMemeInputMethodService
 
-/** 설정 화면에서 보여 줄 권한 상태와, 그 설정으로 데려다주는 동작. */
+/**
+ * 설정 화면에서 보여 줄 권한 상태와, 그 설정으로 데려다주는 동작.
+ *
+ * 접근성 서비스는 쓰지 않는다(다른 앱의 입력창을 읽지 않는다). 대신 사용자가 직접 켜는
+ * **밈 키보드**([KMemeInputMethodService])와 **플로팅 패널**(다른 앱 위에 표시) 두 가지를 쓴다.
+ */
 
 fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
-
-/** 접근성 서비스가 사용자에 의해 켜져 있는지(시스템 설정 목록을 직접 확인한다). */
-fun isAccessibilityServiceEnabled(context: Context): Boolean {
-    val expected = ComponentName(context, KMemeAccessibilityService::class.java)
-    val enabled = Settings.Secure.getString(
-        context.contentResolver,
-        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-    ) ?: return false
-
-    val splitter = TextUtils.SimpleStringSplitter(':')
-    splitter.setString(enabled)
-    while (splitter.hasNext()) {
-        val name = splitter.next()
-        val component = ComponentName.unflattenFromString(name) ?: continue
-        if (component == expected) return true
-    }
-    return false
-}
 
 fun openOverlayPermissionSettings(context: Context) {
     val withPackage = Intent(
@@ -48,11 +36,41 @@ fun openOverlayPermissionSettings(context: Context) {
     }
 }
 
-fun openAccessibilitySettings(context: Context) {
+// ─────────────────────────────────────────────────────── 밈 키보드(IME)
+
+/** 우리 밈 키보드의 입력 방법 id(`패키지/서비스클래스`). */
+fun memeKeyboardId(context: Context): String =
+    ComponentName(context, KMemeInputMethodService::class.java).flattenToShortString()
+
+/** 시스템 입력 방법 목록에서 우리 키보드를 찾는다(켜져 있는지 확인). */
+private fun memeKeyboardInfo(context: Context): InputMethodInfo? {
+    val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return null
+    return runCatching {
+        manager.inputMethodList.firstOrNull { it.packageName == context.packageName }
+    }.getOrNull()
+}
+
+/** 사용자가 설정에서 우리 키보드를 켰는지. */
+fun isMemeKeyboardEnabled(context: Context): Boolean = memeKeyboardInfo(context) != null
+
+/** 지금 실제로 쓰고 있는 키보드가 우리 키보드인지. */
+fun isMemeKeyboardSelected(context: Context): Boolean {
+    val current = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+    val ours = memeKeyboardId(context)
+    return current != null && (current == ours || current.startsWith(ComponentName(context, KMemeInputMethodService::class.java).flattenToString()))
+}
+
+/** 키보드 목록에서 켜는 화면(입력 방법 설정)을 연다. */
+fun openKeyboardSettings(context: Context) {
     runCatching {
         context.startActivity(
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
+}
+
+/** 키보드 고르기 창을 띄운다(다른 앱에서도 지금 키보드를 바꿀 수 있다). */
+fun showKeyboardPicker(context: Context) {
+    val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+    runCatching { manager.showInputMethodPicker() }
 }

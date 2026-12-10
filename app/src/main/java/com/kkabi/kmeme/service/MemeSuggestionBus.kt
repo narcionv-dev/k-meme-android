@@ -4,10 +4,10 @@ import com.kkabi.kmeme.core.MemeSuggestion
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * 접근성 서비스(입력창 감시)와 오버레이 서비스(추천 띠 표시)를 잇는 다리.
+ * 오버레이 서비스가 보여 줄 추천을 담아 두는 메모리 통로.
  *
- * 접근성 서비스는 읽은 문장을 여기에 넘기고 곧바로 잊는다. 오버레이는 이 이벤트를 받아 띠를 띄운다.
- * 둘 다 앱 안에서만 도는 메모리 통로라 바깥으로 나가는 데이터가 없다.
+ * 밈 키보드·패널에서 고른 추천 목록을 [MemeOverlayService] 에 넘기고, 서비스는 이 목록으로 띠를 채운다.
+ * 입력 문장은 담지 않고 앱 안에서만 도는 통로라 바깥으로 나가는 데이터가 없다.
  */
 object MemeSuggestionBus {
 

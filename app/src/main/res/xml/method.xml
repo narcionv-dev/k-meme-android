@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 밈 전용 키보드(입력 방법). 접근성 권한 없이, 사용자가 키보드를 바꾸는 방식으로 동작한다.
+     - 설정 화면은 앱의 설정(설정 → 밈 키보드)으로 연결한다.
+     - 다음 키보드로 넘기는 버튼을 지원한다(🌐 키). -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.kkabi.kmeme.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="@string/ime_subtype_label"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeLocale="ko_KR" />
+</input-method>

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 시스템이 읽는 앱 이름·접근성 설명만 둔다. 화면 문구는 ui 패키지의 Compose 코드에 있다. -->
+    <!-- 시스템이 읽는 앱 이름·키보드 이름만 둔다. 화면 문구는 ui 패키지의 Compose 코드에 있다. -->
     <string name="app_name">까비 밈짤</string>
 
-    <string name="accessibility_service_label">까비 밈짤 추천</string>
-    <string name="accessibility_service_description">카카오톡 같은 다른 앱의 입력창에 글을 쓰면, 그 문장에 어울리는 밈짤을 화면 위에 추천합니다. 비밀번호 입력창은 읽지 않고, 입력한 글은 저장하거나 보내지 않습니다.</string>
+    <!-- 밈 전용 키보드(IME). 설정 → 언어 및 입력 → 키보드 목록에 이 이름으로 보인다. -->
+    <string name="ime_label">까비 밈짤 키보드</string>
+    <string name="ime_subtype_label">한국어 (밈짤)</string>
 </resources>

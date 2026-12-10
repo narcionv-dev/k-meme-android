@@ -25,8 +25,22 @@ object MemeGallery {
     /**
      * [meme] 을 갤러리에 저장한다.
      *
+     * 인터넷 짤이면 그림을 먼저 받은 뒤 저장한다.
+     *
      * @return 저장된 이미지의 Uri. 실패하면 null.
      */
+    suspend fun saveToGallerySuspending(
+        context: Context,
+        meme: Meme,
+        size: Int = MemeImageRenderer.DEFAULT_SIZE,
+    ): Uri? {
+        if (meme.isOnline) {
+            RemoteMemeImageLoader.load(context, meme, size) ?: return null
+        }
+        return saveToGallery(context, meme, size)
+    }
+
+    /** @return 저장된 이미지의 Uri. 실패하면 null. */
     fun saveToGallery(context: Context, meme: Meme, size: Int = MemeImageRenderer.DEFAULT_SIZE): Uri? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             saveWithMediaStore(context, meme, size)
