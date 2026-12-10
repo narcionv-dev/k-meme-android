@@ -73,7 +73,7 @@ fun KMemeApp(
     // 오버레이에서 "길게 눌러 상세"·🔍 로 들어온 요청을 한 번만 처리한다.
     LaunchedEffect(initialMemeId, initialSearch) {
         if (initialMemeId != null) {
-            MemeCatalog.find(initialMemeId)?.let { detailMeme = it }
+            state.findMeme(initialMemeId)?.let { detailMeme = it }
             onConsumed()
         } else if (initialSearch != null) {
             searchQuery = initialSearch

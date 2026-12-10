@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +47,7 @@ import com.kkabi.kmeme.core.MemeCatalog
 import com.kkabi.kmeme.core.MemeCategories
 import com.kkabi.kmeme.core.MemeCountry
 import com.kkabi.kmeme.core.MemeMatcher
+import com.kkabi.kmeme.service.MemeOverlayService
 import java.time.LocalDate
 
 /** "지금 쓰는 문장" 상자에 넣어 둔 예시 문장. 눌러서 바로 추천을 볼 수 있다. */
@@ -176,8 +178,7 @@ fun HomeScreen(
 
         item {
             KeyboardPanelBanner(onOpen = onOpenKeyboard, onOpenSearch = { onOpenSearch("") })
-        }
-    }
+        }    }
 }
 
 @Composable
@@ -363,25 +364,48 @@ private fun TodayCard(
 
 @Composable
 private fun KeyboardPanelBanner(onOpen: () -> Unit, onOpenSearch: () -> Unit) {
+    val context = LocalContext.current
+    var keyboardEnabled by remember { mutableStateOf(isMemeKeyboardEnabled(context)) }
+    var overlayAllowed by remember { mutableStateOf(canDrawOverlays(context)) }
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
-                text = "⌨️ 키보드 밈 패널",
+                text = "⌨️ 밈 키보드 · 플로팅 패널",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Text(
-                text = "키보드 위 [😀] [GIF] [😂 밈] [📋] [🔍] 띠에서 바로 열리는 패널을 미리 써 볼 수 있어요.",
+                text = "키보드를 [까비 밈짤 키보드]로 바꾸면 카톡·문자·DM 어디서든 밈을 바로 넣을 수 있어요. " +
+                    "키보드 없이 화면 위 패널로 복사·공유만 해도 됩니다.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpen) { Text("패널 열어 보기") }
+                Button(
+                    onClick = {
+                        if (keyboardEnabled) showKeyboardPicker(context) else openKeyboardSettings(context)
+                        keyboardEnabled = isMemeKeyboardEnabled(context)
+                    },
+                ) { Text(if (keyboardEnabled) "키보드 전환" else "키보드 켜기") }
+                OutlinedButton(
+                    onClick = {
+                        if (overlayAllowed) {
+                            MemeOverlayService.start(context, openBoard = true)
+                        } else {
+                            openOverlayPermissionSettings(context)
+                        }
+                        overlayAllowed = canDrawOverlays(context)
+                    },
+                ) { Text(if (overlayAllowed) "플로팅 패널" else "패널 권한") }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpen) { Text("키보드 미리보기") }
                 OutlinedButton(onClick = onOpenSearch) { Text("밈 검색") }
             }
         }

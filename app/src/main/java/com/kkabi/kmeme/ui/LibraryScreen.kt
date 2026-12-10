@@ -43,8 +43,8 @@ fun LibraryScreen(
     val memes = remember(tab, state.favorites, state.recents) {
         when (tab) {
             LibraryTab.POPULAR -> MemeCatalog.popular(120)
-            LibraryTab.RECENT -> MemeCatalog.byIds(state.recents)
-            LibraryTab.FAVORITES -> MemeCatalog.memes.filter { it.id in state.favorites }
+            LibraryTab.RECENT -> state.recentMemes()
+            LibraryTab.FAVORITES -> state.favoriteMemes()
         }
     }
 

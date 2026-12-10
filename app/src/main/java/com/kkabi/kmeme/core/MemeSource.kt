@@ -30,6 +30,9 @@ class MemeRepository(private val source: MemeSource = LocalMemeSource) {
         return loaded
     }
 
+    /** 이미 읽어 둔 목록이 있으면 바로 준다(화면을 그릴 때 기다리지 않게). */
+    fun cached(): List<Meme>? = cache
+
     fun clear() {
         cache = null
     }

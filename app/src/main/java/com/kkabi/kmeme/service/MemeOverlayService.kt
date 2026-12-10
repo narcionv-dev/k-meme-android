@@ -26,6 +26,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -38,13 +39,17 @@ import com.kkabi.kmeme.core.MemeCatalog
 import com.kkabi.kmeme.core.MemeCountry
 import com.kkabi.kmeme.core.MemeSuggestion
 import com.kkabi.kmeme.data.MemePrefs
+import com.kkabi.kmeme.image.MemeGallery
 import com.kkabi.kmeme.image.MemeImageRenderer
 import com.kkabi.kmeme.image.MemeShare
+import com.kkabi.kmeme.image.RemoteMemeImageLoader
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * 화면 위에 뜨는 밈짤 띠 · 키보드 밈 패널.
  *
- * 접근성 서비스가 [MemeSuggestionBus] 로 보내 준 추천을 받아, 키보드 위/화면 상단에 콤팩트한
+ * 밈 키보드·패널이 [MemeSuggestionBus] 로 보내 준 추천을 받아, 키보드 위/화면 상단에 콤팩트한
  * 가로 띠로 띄운다. 띠 위의 작은 버튼 줄 `[😀] [GIF] [😂 밈] [📋] [🔍]` 에서
  * `😂 밈` 을 누르면 키보드 높이만큼의 **밈 패널**(검색 줄·추천 띠·탭·3열 그리드)이 열린다.
  *
@@ -61,15 +66,24 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
         private const val GRID_COLUMNS = 3
         private const val BOARD_PAGE = 18
 
+        /** [start] 로 띄울 때 밈 패널을 바로 펼칠지 알려 주는 값. */
+        const val EXTRA_OPEN_BOARD = "extra_open_board"
+
         /** 띠가 떠 있는지(설정 화면 표시용). */
         @Volatile
         var isShowing: Boolean = false
             private set
 
-        /** 오버레이 권한이 있으면 띠 서비스를 띄운다. */
-        fun start(context: Context): Boolean {
+        /**
+         * 오버레이 권한이 있으면 플로팅 패널을 띄운다.
+         *
+         * @param openBoard true 면 띠를 넘어 밈 패널(검색·그리드)까지 바로 펌친다.
+         *   접근성 없이도 언제든 밈을 찾아 복사·공유할 수 있게 하는 입구다.
+         */
+        fun start(context: Context, openBoard: Boolean = false): Boolean {
             if (!Settings.canDrawOverlays(context)) return false
             val intent = Intent(context, MemeOverlayService::class.java)
+                .putExtra(EXTRA_OPEN_BOARD, openBoard)
             return try {
                 ContextCompat.startForegroundService(context, intent)
                 true
@@ -97,6 +111,11 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
     private lateinit var prefs: MemePrefs
     private val handler = Handler(Looper.getMainLooper())
 
+    /** 썸네일 그리기·인터넷 그림 받기를 화면 스레드 밖에서 돌린다. */
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
+    )
+
     private var root: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var panel: LinearLayout? = null
@@ -105,11 +124,15 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
     private var boardBox: LinearLayout? = null
     private var tabsRow: LinearLayout? = null
     private var boardGrid: LinearLayout? = null
+    private var boardScroll: ScrollView? = null
 
     private var lastSuggestions: List<MemeSuggestion> = emptyList()
     private var expanded = false
     private var boardTab = BoardTab.RECOMMEND
     private var boardLimit = BOARD_PAGE
+
+    /** "더 불러오기"를 처리하는 동안 스크롤 리스너가 다시 돌지 않게 한다. */
+    private var loadingMore = false
 
     private val autoHide = Runnable { collapseToBubble() }
 
@@ -129,7 +152,15 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
             stopSelf()
             return START_NOT_STICKY
         }
-        MemeSuggestionBus.latest?.let { show(it.suggestions) }
+        val openBoard = intent?.getBooleanExtra(EXTRA_OPEN_BOARD, false) == true
+        val latest = MemeSuggestionBus.latest
+        if (latest != null) {
+            show(latest.suggestions)
+        } else {
+            // 추천이 없어도 사용자가 직접 띄운 패널이면 인기 짤로 채워 둔다(언제든 쓸 수 있게).
+            show(MemeCatalog.popular(6).map { MemeSuggestion(it, it.popularity) })
+        }
+        if (openBoard && !expanded) toggleBoard()
         return START_STICKY
     }
 
@@ -137,6 +168,7 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        scope.cancel()
         MemeSuggestionBus.unregister(this)
         removeRoot()
         isShowing = false
@@ -164,7 +196,6 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
         panel?.visibility = View.VISIBLE
         bubble?.visibility = View.GONE
         resize(width = panelWidth())
-        prefs.overlayCollapsed = false
         scheduleAutoHide()
     }
 
@@ -181,7 +212,6 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
         bubble?.visibility = View.VISIBLE
         ensureBubble(container)
         resize(width = WindowManager.LayoutParams.WRAP_CONTENT)
-        prefs.overlayCollapsed = true
     }
 
     private fun expand() {
@@ -335,7 +365,7 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
 
         // 검색 줄: 오버레이는 키보드 포커스를 뺏지 않으려고 앱 검색 화면으로 넘긴다.
         val searchRow = TextView(this).apply {
-            text = "🔍  밈 검색..."
+            text = "🔍  밈 검색 (인터넷 포함)"
             setTextColor(0xFF6E6A7A.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -356,11 +386,15 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
                 dp(232),
             )
             isVerticalScrollBarEnabled = false
-            setOnScrollChangeListener { _, _, scrollY, _, _ ->
-                val child = getChildAt(0) ?: return@setOnScrollChangeListener
-                if (scrollY + height >= child.height - dp(40) && boardLimit < boardPool().size) {
+            setOnScrollChangeListener { view, _, scrollY, _, _ ->
+                if (loadingMore) return@setOnScrollChangeListener
+                val child = (view as? ScrollView)?.getChildAt(0) ?: return@setOnScrollChangeListener
+                if (scrollY + view.height >= child.height - dp(40) && boardLimit < boardPool().size) {
+                    loadingMore = true
                     boardLimit += BOARD_PAGE
-                    rebuildBoard()
+                    // 이어서 그릴 때 보던 위치를 그대로 두어 화면이 튀지 않게 한다.
+                    rebuildBoard(scrollY)
+                    view.post { loadingMore = false }
                 }
             }
         }
@@ -385,6 +419,7 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
         boardBox = box
         tabsRow = tabs
         boardGrid = grid
+        boardScroll = scroll
         buildTabs()
         rebuildBoard()
         return box
@@ -411,7 +446,8 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
                     boardTab = tab
                     boardLimit = BOARD_PAGE
                     buildTabs()
-                    rebuildBoard()
+                    boardScroll?.scrollTo(0, 0)
+                    rebuildBoard(keepScrollY = 0)
                     scheduleAutoHide()
                 }
             }
@@ -444,8 +480,10 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
         BoardTab.FAVORITES -> MemeCatalog.memes.filter { it.id in prefs.favorites }
     }
 
-    private fun rebuildBoard() {
+    private fun rebuildBoard(keepScrollY: Int = -1) {
         val grid = boardGrid ?: return
+        val scroll = boardScroll
+        val keepY = if (keepScrollY >= 0) keepScrollY else (scroll?.scrollY ?: 0)
         grid.removeAllViews()
         val pool = boardPool()
         val shown = pool.take(boardLimit)
@@ -476,6 +514,10 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
                 },
             )
         }
+        // 다시 그린 뒤에도 보던 자리를 지킨다(맨 위로 튀지 않게).
+        if (keepY > 0 && scroll != null) {
+            scroll.post { scroll.scrollTo(0, keepY) }
+        }
     }
 
     private fun buildBoardCell(meme: Meme, width: Int): View {
@@ -486,10 +528,11 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
             layoutParams = LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         val image = ImageView(this).apply {
-            setImageBitmap(MemeImageRenderer.bitmap(meme, 216))
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = LinearLayout.LayoutParams(width - dp(4), width - dp(4))
+            tag = meme.id
         }
+        loadThumbInto(image, meme, 216)
         val label = TextView(this).apply {
             text = meme.title
             setTextColor(0xFF2A2A2A.toInt())
@@ -507,11 +550,52 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
         }
         cell.setOnLongClickListener {
             handler.removeCallbacks(autoHide)
-            openAppMeme(meme)
+            showCellActions(cell, meme)
             scheduleAutoHide()
             true
         }
         return cell
+    }
+
+    /**
+     * 짤을 길게 눌렀을 때 뜨는 작은 메뉴(복사·공유·갤러리 저장·앱에서 보기).
+     *
+     * 접근성 없이도 밈을 바로 보낼 수 있게, 패널 안에서 복사·공유를 모두 할 수 있게 한다.
+     */
+    private fun showCellActions(anchor: View, meme: Meme) {
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBackground(0xFFFFFFFF.toInt(), dp(14), 0x44000000)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        val popup = PopupWindow(
+            menu,
+            dp(172),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            true,
+        ).apply {
+            isOutsideTouchable = true
+            elevation = dp(8).toFloat()
+        }
+
+        fun add(label: String, action: () -> Unit) {
+            menu.addView(actionLabel(label) { popup.dismiss(); action() })
+        }
+
+        add("📋 복사") { MemeShare.copyToClipboard(this, meme, showToast = true) }
+        add("📤 공유") { MemeShare.share(this, meme) }
+        add("🖼 갤러리 저장") {
+            scope.launch {
+                val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    MemeGallery.saveToGallery(this@MemeOverlayService, meme)
+                }
+                hint(if (uri != null) "갤러리에 저장했어요" else "저장하지 못했어요")
+            }
+        }
+        add("🔎 앱에서 자세히") { openAppMeme(meme) }
+
+        runCatching { popup.showAsDropDown(anchor, dp(4), -dp(8)) }
+            .onFailure { hint("메뉴를 열지 못했어요") }
     }
 
     private fun toggleBoard() {
@@ -620,6 +704,28 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
             layoutParams = lp
         }
 
+    /**
+     * 썸네일 그림을 화면 스레드 밖에서 준비해 넣는다(목록을 열 때 버벅이지 않게).
+     *
+     * 앱이 그리는 짤은 [MemeImageRenderer] 가 그리지만, 그리는 일도 작은 PNG 인코딩이라
+     * 메인 스레드에서 돌리면 펼칠 때 끊긴다. 그래서 배경 스레드에서 그린 뒤 뷰에 넣는다.
+     * 인터넷 짤(즐겨찾기)은 [RemoteMemeImageLoader] 가 받아 둔 것을 쓴다.
+     */
+    private fun loadThumbInto(image: ImageView, meme: Meme, px: Int) {
+        scope.launch {
+            val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                if (meme.isOnline) {
+                    RemoteMemeImageLoader.cached(applicationContext, meme, px)
+                        ?: MemeImageRenderer.bitmap(meme, px)
+                } else {
+                    MemeImageRenderer.bitmap(meme, px)
+                }
+            }
+            // 그사이 목록이 다시 그려져 다른 칸이 됐으면 넣지 않는다.
+            if (image.tag == meme.id) image.setImageBitmap(bitmap)
+        }
+    }
+
     private fun renderCards(suggestions: List<MemeSuggestion>) {
         val row = cardsRow ?: return
         row.removeAllViews()
@@ -635,10 +741,11 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
             setPadding(dp(4), dp(2), dp(4), dp(2))
         }
         val image = ImageView(this).apply {
-            setImageBitmap(MemeImageRenderer.bitmap(meme, 216))
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = LinearLayout.LayoutParams(dp(76), dp(76))
+            tag = meme.id
         }
+        loadThumbInto(image, meme, 216)
         val label = TextView(this).apply {
             text = meme.title
             setTextColor(0xFF2A2A2A.toInt())
@@ -810,7 +917,9 @@ class MemeOverlayService : Service(), MemeSuggestionBus.Listener {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (t: Throwable) {
-            // 알림을 못 띄워도 띠 자체는 계속 동작하게 둔다.
+            // 포그라운드로 못 띄우는 기기에서는 서비스를 바로 정리한다(유령 서비스 방지).
+            // 알림·오버레이 없이 계속 도는 것보다 안전하고, 다음 시작 시도는 사용자가 다시 할 수 있다.
+            runCatching { stopSelf() }
         }
     }
 

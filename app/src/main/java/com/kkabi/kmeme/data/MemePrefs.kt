@@ -111,15 +111,7 @@ class MemePrefs private constructor(context: Context) {
 
     // ─────────────────────────────────────────────────────── 오버레이 상태
 
-    /** 추천 오버레이를 자동으로 띄울지. */
-    var overlayEnabled: Boolean
-        get() = prefs.getBoolean(KEY_OVERLAY_ENABLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_OVERLAY_ENABLED, value).apply()
-
-    var overlayCollapsed: Boolean
-        get() = prefs.getBoolean(KEY_OVERLAY_COLLAPSED, false)
-        set(value) = prefs.edit().putBoolean(KEY_OVERLAY_COLLAPSED, value).apply()
-
+    /** 추천 오버레이 위치 X(픽셀). -1 이면 아직 옮긴 적 없음. */
     var overlayX: Int
         get() = prefs.getInt(KEY_OVERLAY_X, -1)
         set(value) = prefs.edit().putInt(KEY_OVERLAY_X, value).apply()
@@ -137,6 +129,19 @@ class MemePrefs private constructor(context: Context) {
     fun isOverlaySuppressed(now: Long = System.currentTimeMillis()): Boolean =
         now < overlaySuppressedUntil
 
+    // ─────────────────────────────────────────────────────── 인터넷 짤 기억
+
+    /**
+     * 인터넷에서 찾은 짤의 정보(제목·이미지 주소·출처)를 JSON 으로 저장한 값.
+     * [com.kkabi.kmeme.data.RemoteMemeStore] 만 읽고 쓴다.
+     */
+    var onlineMemesJson: String?
+        get() = prefs.getString(KEY_ONLINE_MEMES, null)
+        set(value) {
+            if (value.isNullOrBlank()) prefs.edit().remove(KEY_ONLINE_MEMES).apply()
+            else prefs.edit().putString(KEY_ONLINE_MEMES, value).apply()
+        }
+
     companion object {
         private const val NAME = "kmeme_prefs"
         private const val KEY_FAVORITES = "favorites"
@@ -146,10 +151,9 @@ class MemePrefs private constructor(context: Context) {
         private const val KEY_AUTO_SUGGEST = "auto_suggest"
         private const val KEY_IMAGE_AUTO_LOAD = "image_auto_load"
         private const val KEY_DATA_SAVER = "data_saver"
-        private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
-        private const val KEY_OVERLAY_COLLAPSED = "overlay_collapsed"
         private const val KEY_OVERLAY_X = "overlay_x"
         private const val KEY_OVERLAY_Y = "overlay_y"
+        private const val KEY_ONLINE_MEMES = "online_memes"
         private const val KEY_OVERLAY_SUPPRESSED_UNTIL = "overlay_suppressed_until"
         private const val SEPARATOR = "|"
 

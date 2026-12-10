@@ -9,7 +9,6 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.kkabi.kmeme.core.Meme
 import com.kkabi.kmeme.data.MemePrefs
-
 /**
  * 짤을 클립보드에 복사하거나 다른 앱으로 공유한다.
  *
@@ -22,6 +21,36 @@ object MemeShare {
     fun uriFor(context: Context, meme: Meme, size: Int = MemeImageRenderer.DEFAULT_SIZE): Uri {
         val file = MemeImageRenderer.pngFile(context, meme, size)
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+
+    /**
+     * 인터넷 짤이면 그림을 먼저 받아 둔다(이미 받았으면 바로 true).
+     * 앱 안에서 그린 짤은 받을 것이 없으므로 항상 true.
+     */
+    suspend fun ensureImage(context: Context, meme: Meme): Boolean =
+        RemoteMemeImageLoader.ensure(context, meme)
+
+    /**
+     * 인터넷 짤을 받은 뒤 클립보드에 복사한다(복사·공유 버튼의 실제 처리).
+     * 받지 못하면 안내만 하고 false 를 준다.
+     */
+    suspend fun copyToClipboardSuspending(context: Context, meme: Meme, showToast: Boolean = true): Boolean {
+        if (!ensureImage(context, meme)) {
+            if (showToast) {
+                Toast.makeText(context, "인터넷에서 짤을 받지 못했어요. 연결을 확인해 주세요", Toast.LENGTH_SHORT).show()
+            }
+            return false
+        }
+        return copyToClipboard(context, meme, showToast)
+    }
+
+    /** 인터넷 짤을 받은 뒤 공유 시트를 연다. */
+    suspend fun shareSuspending(context: Context, meme: Meme): Boolean {
+        if (!ensureImage(context, meme)) {
+            Toast.makeText(context, "인터넷에서 짤을 받지 못했어요. 연결을 확인해 주세요", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        return share(context, meme)
     }
 
     /**

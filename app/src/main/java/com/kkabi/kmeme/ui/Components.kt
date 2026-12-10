@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -65,6 +66,7 @@ import com.kkabi.kmeme.core.Meme
 import com.kkabi.kmeme.core.MemeCategory
 import com.kkabi.kmeme.core.MemeSuggestion
 import com.kkabi.kmeme.image.MemeImageRenderer
+import com.kkabi.kmeme.image.RemoteMemeImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -146,22 +148,31 @@ fun TagPill(text: String, emphasized: Boolean = false) {
  *
  * 앱이 직접 그리므로 파일이 없어도 되지만, 그리는 일은 화면 밖 스레드에서 해 목록이 끊기지 않게 한다.
  * 설정의 "이미지 자동 로딩"을 끄면 눌러야 그린다(데이터·배터리 절약).
+ *
+ * 인터넷에서 찾은 짤([Meme.imageUrl])은 [RemoteMemeImageLoader] 가 백그라운드에서 받아 캐시하고,
+ * 아직 못 받았거나 실패하면 앱이 그린 그림으로 대신 보여 준다.
  */
 @Composable
 fun MemeThumb(
     meme: Meme,
     px: Int = 192,
     autoLoad: Boolean = true,
+    allowNetwork: Boolean = true,
     modifier: Modifier = Modifier,
     corner: Dp = 14.dp,
 ) {
     var revealed by remember(meme.id) { mutableStateOf(false) }
     val shouldDraw = autoLoad || revealed
-    val bitmap by produceState<android.graphics.Bitmap?>(null, meme.id, px, shouldDraw) {
-        value = if (shouldDraw) {
-            withContext(Dispatchers.Default) { MemeImageRenderer.bitmap(meme, px) }
-        } else {
-            null
+    val context = LocalContext.current
+    val targetPx = if (meme.isOnline) minOf(px, RemoteMemeImageLoader.MAX_PX) else px
+    val bitmap by produceState<android.graphics.Bitmap?>(null, meme.id, targetPx, shouldDraw, allowNetwork) {
+        value = when {
+            !shouldDraw -> null
+            meme.isOnline -> withContext(Dispatchers.IO) {
+                RemoteMemeImageLoader.load(context, meme, targetPx, allowNetwork = allowNetwork || revealed)
+            } ?: withContext(Dispatchers.Default) { MemeImageRenderer.bitmap(meme, targetPx) }
+
+            else -> withContext(Dispatchers.Default) { MemeImageRenderer.bitmap(meme, targetPx) }
         }
     }
 
@@ -222,7 +233,8 @@ fun MemeCard(
                 MemeThumb(
                     meme = meme,
                     px = if (state.dataSaver) 128 else 256,
-                    autoLoad = state.imageAutoLoad,
+                    autoLoad = state.shouldAutoLoadImage(meme),
+                    allowNetwork = state.shouldAutoLoadImage(meme),
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
@@ -232,7 +244,7 @@ fun MemeCard(
                         ),
                     corner = 0.dp,
                 )
-                // 이미지 위 왼쪽: 한국/해외 표시
+                // 이미지 위 왼쪽: 한국/해외 표시(인터넷에서 찾은 짤은 🌐 로 구분한다)
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = Color.Black.copy(alpha = 0.42f),
@@ -241,7 +253,7 @@ fun MemeCard(
                         .align(Alignment.TopStart),
                 ) {
                     Text(
-                        text = meme.countryLabel,
+                        text = if (meme.isOnline) "🌐 인터넷" else meme.countryLabel,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
@@ -326,10 +338,15 @@ fun MemeGrid(
 ) {
     val gridState = rememberLazyGridState()
     var visibleCount by remember(memes) { mutableIntStateOf(minOf(state.pageSize, memes.size)) }
+    val firstId = memes.firstOrNull()?.id
 
-    LaunchedEffect(memes) {
+    // 목록이 통째로 바뀌었을 때만 맨 위로 올린다(인터넷 결과가 뒤에 붙을 때 화면이 튀지 않게).
+    LaunchedEffect(firstId) {
         visibleCount = minOf(state.pageSize, memes.size)
-        gridState.scrollToItem(0)
+        if (firstId != null) gridState.scrollToItem(0)
+    }
+    LaunchedEffect(memes.size) {
+        if (visibleCount > memes.size) visibleCount = memes.size
     }
     LaunchedEffect(gridState, memes, state.pageSize) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -424,7 +441,8 @@ fun MiniMemeCard(
         MemeThumb(
             meme = meme,
             px = if (state.dataSaver) 96 else 192,
-            autoLoad = state.imageAutoLoad,
+            autoLoad = state.shouldAutoLoadImage(meme),
+            allowNetwork = state.shouldAutoLoadImage(meme),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(104.dp)
@@ -439,7 +457,7 @@ fun MiniMemeCard(
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
         )
         Text(
-            text = meme.countryLabel,
+            text = if (meme.isOnline) "🌐 인터넷" else meme.countryLabel,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp),

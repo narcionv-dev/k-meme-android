@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FileProvider 가 공유해도 되는 폴더. 짤 PNG 는 cacheDir/memes 에 만든다. -->
+<!-- FileProvider 가 공유해도 되는 폴더.
+     짤 PNG 는 cacheDir/memes 에 만든다(앱이 그린 짤·인터넷에서 받아 PNG 로 바꾼 짤 모두). -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path
         name="memes"

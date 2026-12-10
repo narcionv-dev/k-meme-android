@@ -87,6 +87,7 @@ fun KeyboardPanelScreen(
     var panelOpen by remember { mutableStateOf(true) }
     var tab by remember { mutableStateOf(PanelTab.RECOMMEND) }
     var randomTick by remember { mutableIntStateOf(0) }
+    var keyboardEnabled by remember { mutableStateOf(isMemeKeyboardEnabled(context)) }
 
     val analysis = remember(input, state.favorites, state.recents, state.preferredCountry) {
         MemeMatcher.analyze(
@@ -322,7 +323,7 @@ fun KeyboardPanelScreen(
                         return@Button
                     }
                     state.prefs.overlaySuppressedUntil = 0L
-                    MemeOverlayService.start(context)
+                    MemeOverlayService.start(context, openBoard = true)
                     val first = panelMemes.take(6)
                     if (first.isNotEmpty()) {
                         MemeSuggestionBus.publish(
@@ -330,13 +331,13 @@ fun KeyboardPanelScreen(
                                 first.mapIndexed { index, meme -> MemeSuggestion(meme, 100 - index) },
                             ),
                         )
-                        state.toast("실제 오버레이 띠를 띄웠어요. 다른 앱에서 📋 를 길게 눌러 붙여넣어 보세요")
+                        state.toast("플로팅 패널을 띄웠어요. 다른 앱 위에서 밈을 고르세요")
                     } else {
                         state.toast("먼저 짤을 하나 골라 주세요")
                     }
                 },
                 modifier = Modifier.weight(1f),
-            ) { Text("실제 오버레이로 띄우기") }
+            ) { Text("플로팅 패널 띄우기") }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(
                 onClick = {
@@ -344,6 +345,16 @@ fun KeyboardPanelScreen(
                     if (first != null) onCopy(first)
                 },
             ) { Text("첫 짤 복사") }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+                onClick = {
+                    if (keyboardEnabled) showKeyboardPicker(context) else openKeyboardSettings(context)
+                    keyboardEnabled = isMemeKeyboardEnabled(context)
+                },
+                modifier = Modifier.weight(1f),
+            ) { Text(if (keyboardEnabled) "밈 키보드로 전환" else "밈 키보드 켜기 (입력 방법 설정)") }
         }
         Text(
             text = "🔒 이 화면에서 입력한 문장은 저장하지 않습니다.",
@@ -386,7 +397,8 @@ private fun PanelCell(
         MemeThumb(
             meme = meme,
             px = if (state.dataSaver) 96 else 160,
-            autoLoad = state.imageAutoLoad,
+            autoLoad = state.shouldAutoLoadImage(meme),
+            allowNetwork = state.shouldAutoLoadImage(meme),
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)

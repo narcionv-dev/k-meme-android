@@ -88,6 +88,11 @@ enum class MemeCountry(val code: String, val label: String, val flag: String) {
  * @param createdAt   만든 시각(에포크 초).
  * @param favorites   샘플 기준 즐겨찾기 수. 내 즐겨찾기는 기기에 따로 저장한다([MemePrefs]).
  * @param usageCount  샘플 기준 사용 횟수.
+ * @param source      인터넷에서 찾은 짤이면 출처 이름(예: "Imgflip", "Openverse", "Wikimedia Commons").
+ *                    앱 안에서 그린 짤은 빈 값이다.
+ * @param sourceUrl   출처 페이지 주소(라이선스·작가를 확인하는 곳). 앱 안에서 그린 짤은 빈 값.
+ * @param license     출처의 라이선스 표기(예: "CC BY-SA 2.0", "Public domain"). 모르면 빈 값.
+ * @param credit      작가·제공자 표기. 모르면 빈 값.
  */
 data class Meme(
     val id: String,
@@ -106,7 +111,20 @@ data class Meme(
     val createdAt: Long = 0L,
     val favorites: Int = 0,
     val usageCount: Int = 0,
+    val source: String = "",
+    val sourceUrl: String = "",
+    val license: String = "",
+    val credit: String = "",
 ) {
+
+    /** 인터넷에서 받아 오는 짤인지(이미지 주소가 있는지). */
+    val isOnline: Boolean
+        get() = !imageUrl.isNullOrBlank()
+
+    /** 카드에 붙는 출처 표시. 앱 안에서 그린 짤은 빈 값이다. */
+    val sourceLabel: String
+        get() = source.ifBlank { if (isOnline) "인터넷" else "" }
+
     /** 매칭에 쓰는 모든 표기(제목·상황·분류·태그·동의어). 중복은 한 번만. */
     val matchTerms: List<String>
         get() = (listOf(title, situation, category) + tags + keywords)
