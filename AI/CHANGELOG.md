@@ -1,6 +1,6 @@
 # 변경 이력 (CHANGELOG)
 
-모든 AI(까바 · 까비 · ChatGPT · Muse · Kling)와 작업자는 코드를 수정한 뒤 아래 형식으로 이력을 남 깁니다.
+모든 AI(까바 · 까비 · ChatGPT · Muse · Kling)와 작업자는 코드를 수정한 뒤 아래 형식으로 이력을 남깁니다.
 
 ### 기록 형식
 - **날짜**: YYYY-MM-DD
